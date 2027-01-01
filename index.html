@@ -7,283 +7,551 @@
 <title>Carnet de contacts</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f2f5f8;color:#172b3a;font-family:Arial,sans-serif}
-header{background:#173b57;color:white;padding:20px}
-main{max-width:950px;margin:20px auto;padding:0 12px}
-.panel{background:white;border:1px solid #ddd;border-radius:12px;padding:16px;margin-bottom:15px}
-h1{font-size:23px;margin:0}
-h2{font-size:19px}
-input,textarea{width:100%;padding:11px;border:1px solid #ccd5dc;border-radius:8px;font-size:15px;margin:5px 0 12px}
-textarea{min-height:100px}
-button,.upload{border:0;border-radius:8px;padding:11px 15px;background:#173b57;color:white;font-size:14px;cursor:pointer;display:inline-block}
-.secondary{background:#e8eef2;color:#173b57}
-.danger{background:#fff0ef;color:#b42318}
-table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:12px 8px;border-bottom:1px solid #ddd}
-th{color:#657786;font-size:12px}
-tbody tr{cursor:pointer}
-tbody tr:hover{background:#eef5f8}
-.toolbar{display:flex;gap:8px;align-items:center}
-.toolbar input{flex:1;min-width:0}
+body{font-family:Arial,sans-serif;margin:0;background:#f3f5f8;color:#222;padding:15px}
+.container{max-width:850px;margin:auto}
+h1{text-align:center;color:#183b65;font-size:25px}
+h2{color:#183b65;font-size:20px}
+.panel{background:white;padding:15px;border-radius:12px;margin:12px 0;box-shadow:0 2px 8px #00000010}
+input,select,textarea,button{font:inherit;padding:11px;border-radius:7px;border:1px solid #ccc;width:100%;margin:5px 0}
+textarea{min-height:75px}
+button{background:#1d5c91;color:white;border:0;cursor:pointer;font-weight:bold}
+button.secondary{background:#64748b}
+button.danger{background:#b42318}
+button.small{width:auto;padding:7px 10px;margin:3px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.contact{padding:12px;border-bottom:1px solid #e5e7eb;cursor:pointer}
+.contact:active{background:#edf4fb}
+.contact strong{color:#183b65}
+.muted{color:#666;font-size:13px}
 .hidden{display:none!important}
-.actions{display:flex;gap:8px;flex-wrap:wrap}
-.item{background:#f5f7f9;padding:12px;border-radius:8px;margin:8px 0}
-.item small{display:block;color:#657786;margin-bottom:5px}
-.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px}
-.photo{position:relative}
-.photo img{width:100%;height:125px;object-fit:cover;border-radius:8px}
-.photo button{position:absolute;right:4px;top:4px;padding:6px;background:white;color:red}
-.notice{font-size:12px;color:#657786}
-@media(max-width:550px){.toolbar{flex-wrap:wrap}.toolbar button{width:100%}td,th{padding:10px 5px;font-size:13px}}
+.actions{display:flex;gap:6px;flex-wrap:wrap}
+.actions button{flex:1}
+.photo{width:90px;height:90px;object-fit:cover;border-radius:8px;margin:5px}
+#contactList{max-height:60vh;overflow-y:auto}
+label{font-size:14px;font-weight:bold;display:block;margin-top:8px}
+@media(max-width:500px){.grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
-<header>
-<h1>📇 Carnet de contacts</h1>
-<p>Gestion et recherche des contacts</p>
-</header>
+<div class="container">
 
-<main>
-<section id="listPage">
-<div class="panel">
-<div class="toolbar">
-<input id="search" placeholder="Rechercher par identité ou numéro...">
-<button onclick="openForm()">＋ Ajouter</button>
-</div>
-</div>
+<h1>📒 Carnet de contacts</h1>
 
+<section id="home">
 <div class="panel">
-<h2>Liste des contacts</h2>
-<p id="count" class="notice"></p>
-<div style="overflow-x:auto">
-<table>
-<thead><tr><th>Identité</th><th>Numéro</th><th>Qualité</th></tr></thead>
-<tbody id="rows"></tbody>
-</table>
-</div>
-<p id="empty" class="notice hidden">Aucun résultat trouvé.</p>
+<input id="search" placeholder="🔎 Rechercher un nom, numéro..." oninput="renderContacts()">
+
+<div class="grid">
+<select id="groupFilter" onchange="renderContacts()">
+<option value="">Tous les groupes</option>
+<option value="__none">Sans groupe</option>
+</select>
+<select id="sortOrder" onchange="renderContacts()">
+<option value="az">Ordre alphabétique A → Z</option>
+<option value="za">Ordre alphabétique Z → A</option>
+</select>
 </div>
 
-<div class="panel">
-<h3>Sauvegarde</h3>
-<button class="secondary" onclick="exportData()">Exporter les contacts</button>
-<label class="upload secondary" for="importFile">Importer une sauvegarde</label>
-<input type="file" id="importFile" accept=".json" class="hidden">
-<p class="notice">Conserve une copie de sauvegarde régulièrement.</p>
-</div>
-</section>
-
-<section id="detailPage" class="hidden">
-<div class="panel">
 <div class="actions">
-<button class="secondary" onclick="show('listPage')">← Retour</button>
-<button onclick="editContact()">Modifier</button>
-<button class="danger" onclick="deleteContact()">Supprimer</button>
+<button onclick="showContactForm()">＋ Ajouter un contact</button>
+<button class="secondary" onclick="showGroups()">Gérer les groupes</button>
 </div>
-<h2>Fiche du contact</h2>
-<div class="item"><small>Identité</small><strong id="dName"></strong></div>
-<div class="item"><small>Numéro</small><strong id="dNumber"></strong></div>
-<div class="item"><small>Qualité</small><strong id="dQuality"></strong></div>
-<div class="item"><small>Remarques</small><div id="dRemarks"></div></div>
+<p class="muted" id="count"></p>
+<div id="contactList"></div>
 </div>
 
 <div class="panel">
-<h2>Photos</h2>
-<label class="upload" for="photoInput">＋ Ajouter des photos</label>
-<input id="photoInput" type="file" accept="image/*" multiple class="hidden">
-<div id="photos" class="photos"></div>
-<p id="noPhotos" class="notice">Aucune photo.</p>
+<h2>Sauvegarde</h2>
+<p class="muted">Tu peux exporter tes contacts et tes groupes dans un fichier pour les sauvegarder.</p>
+<button class="secondary" onclick="exportData()">Exporter les données</button>
+<label>Importer une sauvegarde</label>
+<input type="file" id="importFile" accept=".json,application/json" onchange="importData(event)">
 </div>
 </section>
 
-<section id="formPage" class="hidden">
+<section id="contactFormSection" class="hidden">
 <div class="panel">
 <h2 id="formTitle">Ajouter un contact</h2>
-<label>Identité *</label>
-<input id="name" placeholder="Nom et prénom">
-<label>Numéro</label>
-<input id="number" placeholder="Numéro de téléphone">
-<label>Qualité</label>
-<input id="quality" placeholder="Qualité du contact">
+<form id="contactForm" onsubmit="saveContact(event)">
+<input type="hidden" id="editId">
+
+<label>Identité / Nom *</label>
+<input id="name" required placeholder="Nom et prénom">
+
+<label>Numéro de téléphone (facultatif)</label>
+<input id="number" type="tel" placeholder="Numéro de téléphone">
+
+<label>Qualité / Fonction</label>
+<input id="quality" placeholder="Ex. : frère, collègue, responsable...">
+
+<label>Groupe</label>
+<select id="contactGroup">
+<option value="">Sans groupe</option>
+</select>
+
 <label>Remarques</label>
-<textarea id="remarks" placeholder="Remarques détaillées..."></textarea>
+<textarea id="remarks" placeholder="Informations complémentaires..."></textarea>
+
+<label>Photos</label>
+<input id="photoInput" type="file" accept="image/*" multiple>
+<div id="photosPreview"></div>
+
 <div class="actions">
-<button onclick="saveContact()">Enregistrer</button>
-<button class="secondary" onclick="show(currentId?'detailPage':'listPage')">Annuler</button>
+<button type="submit">Enregistrer</button>
+<button type="button" class="secondary" onclick="goHome()">Annuler</button>
+</div>
+</form>
+</div>
+</section>
+
+<section id="detailSection" class="hidden">
+<div class="panel">
+<h2>Fiche du contact</h2>
+<div id="detailContent"></div>
+<div class="actions">
+<button onclick="editCurrent()">Modifier</button>
+<button class="danger" onclick="deleteCurrent()">Supprimer</button>
+<button class="secondary" onclick="goHome()">Retour</button>
 </div>
 </div>
 </section>
-</main>
+
+<section id="groupsSection" class="hidden">
+<div class="panel">
+<h2>Mes groupes</h2>
+<p class="muted">Crée les groupes que tu souhaites : Famille, Amis, Travail...</p>
+<input id="newGroupName" placeholder="Nom du nouveau groupe">
+<button onclick="addGroup()">Créer le groupe</button>
+<div id="groupsList"></div>
+<button class="secondary" onclick="goHome()">Retour aux contacts</button>
+</div>
+</section>
+
+</div>
 
 <script>
-const KEY="carnet_contacts_v1";
-let contacts=[];
-let currentId=null;
-let editing=false;
+const CONTACTS_KEY = "carnet_contacts_v1";
+const GROUPS_KEY = "carnet_groups_v1";
 
-try{contacts=JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){contacts=[]}
+let contacts = JSON.parse(localStorage.getItem(CONTACTS_KEY) || "[]");
+let groups = JSON.parse(localStorage.getItem(GROUPS_KEY) || "[]");
 
-function persist(){
-localStorage.setItem(KEY,JSON.stringify(contacts));
+let currentId = null;
+let currentPhotos = [];
+
+function saveData(){
+  localStorage.setItem(CONTACTS_KEY, JSON.stringify(contacts));
+  localStorage.setItem(GROUPS_KEY, JSON.stringify(groups));
 }
 
-function show(id){
-["listPage","detailPage","formPage"].forEach(x=>{
-document.getElementById(x).classList.toggle("hidden",x!==id);
+function showSection(id){
+  ["home","contactFormSection","detailSection","groupsSection"].forEach(s=>{
+    document.getElementById(s).classList.add("hidden");
+  });
+  document.getElementById(id).classList.remove("hidden");
+}
+
+function goHome(){
+  showSection("home");
+  renderContacts();
+}
+
+function escapeHTML(value){
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[c]);
+}
+
+function groupName(id){
+  const g = groups.find(x => x.id === id);
+  return g ? g.name : "";
+}
+
+function updateGroupSelects(){
+  const filter = document.getElementById("groupFilter");
+  const selected = filter.value;
+
+  filter.innerHTML =
+    '<option value="">Tous les groupes</option>' +
+    '<option value="__none">Sans groupe</option>';
+
+  groups.forEach(g=>{
+    filter.innerHTML += `<option value="${escapeHTML(g.id)}">${escapeHTML(g.name)}</option>`;
+  });
+
+  if([...filter.options].some(o=>o.value===selected)) filter.value=selected;
+
+  const select = document.getElementById("contactGroup");
+  const oldValue = select.value;
+  select.innerHTML = '<option value="">Sans groupe</option>';
+
+  groups.forEach(g=>{
+    select.innerHTML += `<option value="${escapeHTML(g.id)}">${escapeHTML(g.name)}</option>`;
+  });
+
+  if([...select.options].some(o=>o.value===oldValue)) select.value=oldValue;
+}
+
+function renderContacts(){
+  updateGroupSelects();
+
+  const search = document.getElementById("search").value.toLowerCase().trim();
+  const filter = document.getElementById("groupFilter").value;
+  const order = document.getElementById("sortOrder").value;
+
+  let list = contacts.filter(c=>{
+    const text = [c.name,c.number,c.quality,c.remarks].join(" ").toLowerCase();
+    const matchesSearch = text.includes(search);
+    const matchesGroup =
+      filter === "" ||
+      (filter === "__none" ? !c.groupId : c.groupId === filter);
+    return matchesSearch && matchesGroup;
+  });
+
+  list.sort((a,b)=>{
+    const result = (a.name || "").localeCompare(b.name || "", "fr", {sensitivity:"base"});
+    return order === "za" ? -result : result;
+  });
+
+  document.getElementById("count").textContent =
+    list.length + " contact(s) affiché(s)";
+
+  const container = document.getElementById("contactList");
+  container.innerHTML = "";
+
+  if(list.length === 0){
+    container.innerHTML = '<p class="muted">Aucun contact trouvé.</p>';
+    return;
+  }
+
+  list.forEach(c=>{
+    const div = document.createElement("div");
+    div.className = "contact";
+    div.innerHTML = `
+      <strong>${escapeHTML(c.name)}</strong><br>
+      ${c.number ? escapeHTML(c.number) : '<span class="muted">Aucun numéro</span>'}
+      ${c.quality ? `<br><span class="muted">${escapeHTML(c.quality)}</span>` : ""}
+      ${c.groupId && groupName(c.groupId) ? `<br><span class="muted">Groupe : ${escapeHTML(groupName(c.groupId))}</span>` : ""}
+    `;
+    div.onclick = ()=>showDetails(c.id);
+    container.appendChild(div);
+  });
+}
+
+function showContactForm(id=null){
+  document.getElementById("contactForm").reset();
+  document.getElementById("editId").value = "";
+  currentPhotos = [];
+  document.getElementById("photosPreview").innerHTML = "";
+
+  updateGroupSelects();
+
+  if(id){
+    const c = contacts.find(x=>x.id===id);
+    if(!c) return;
+    document.getElementById("formTitle").textContent = "Modifier le contact";
+    document.getElementById("editId").value = c.id;
+    document.getElementById("name").value = c.name || "";
+    document.getElementById("number").value = c.number || "";
+    document.getElementById("quality").value = c.quality || "";
+    document.getElementById("remarks").value = c.remarks || "";
+    document.getElementById("contactGroup").value = c.groupId || "";
+    currentPhotos = [...(c.photos || [])];
+  }else{
+    document.getElementById("formTitle").textContent = "Ajouter un contact";
+  }
+
+  renderPhotoPreview();
+  showSection("contactFormSection");
+}
+
+function renderPhotoPreview(){
+  const box = document.getElementById("photosPreview");
+  box.innerHTML = "";
+
+  currentPhotos.forEach((photo,index)=>{
+    const wrapper = document.createElement("span");
+    wrapper.style.display="inline-block";
+    const img = document.createElement("img");
+    img.src = photo;
+    img.className = "photo";
+    const btn = document.createElement("button");
+    btn.textContent = "Supprimer";
+    btn.className = "small danger";
+    btn.type = "button";
+    btn.onclick = ()=>{
+      currentPhotos.splice(index,1);
+      renderPhotoPreview();
+    };
+    wrapper.append(img,btn);
+    box.appendChild(wrapper);
+  });
+}
+
+document.getElementById("photoInput").addEventListener("change", async function(){
+  const files = [...this.files];
+
+  for(const file of files){
+    if(!file.type.startsWith("image/")){
+      alert("Veuillez choisir une image.");
+      continue;
+    }
+    if(file.size > 8*1024*1024){
+      alert("Une photo dépasse 8 Mo et n'a pas été ajoutée.");
+      continue;
+    }
+    const data = await new Promise(resolve=>{
+      const reader = new FileReader();
+      reader.onload = e=>resolve(e.target.result);
+      reader.readAsDataURL(file);
+    });
+    currentPhotos.push(data);
+  }
+
+  this.value="";
+  renderPhotoPreview();
 });
+
+function normalizeName(value){
+  return (value || "").trim().toLocaleLowerCase("fr");
 }
 
-function render(){
-let q=document.getElementById("search").value.toLowerCase().trim();
-let list=contacts.filter(c=>
-[c.name,c.number,c.quality].some(v=>(v||"").toLowerCase().includes(q))
-);
-let tbody=document.getElementById("rows");
-tbody.innerHTML="";
-list.sort((a,b)=>a.name.localeCompare(b.name,"fr")).forEach(c=>{
-let tr=document.createElement("tr");
-[c.name,c.number||"—",c.quality||"—"].forEach(value=>{
-let td=document.createElement("td");
-td.textContent=value;
-tr.appendChild(td);
-});
-tr.onclick=()=>openDetail(c.id);
-tbody.appendChild(tr);
-});
-document.getElementById("count").textContent=list.length+" contact(s)";
-document.getElementById("empty").classList.toggle("hidden",list.length>0);
+function normalizeNumber(value){
+  return (value || "").replace(/\D/g,"");
 }
 
-document.getElementById("search").addEventListener("input",render);
+function saveContact(event){
+  event.preventDefault();
 
-function openForm(id=null){
-editing=!!id;
-currentId=id;
-let c=contacts.find(x=>x.id===id);
-document.getElementById("formTitle").textContent=c?"Modifier le contact":"Ajouter un contact";
-document.getElementById("name").value=c?.name||"";
-document.getElementById("number").value=c?.number||"";
-document.getElementById("quality").value=c?.quality||"";
-document.getElementById("remarks").value=c?.remarks||"";
-show("formPage");
-}
+  const id = document.getElementById("editId").value;
+  const name = document.getElementById("name").value.trim();
+  const number = document.getElementById("number").value.trim();
 
-function saveContact(){
-let name=document.getElementById("name").value.trim();
-if(!name){alert("Veuillez saisir une identité.");return}
-let data={
-name,
-number:document.getElementById("number").value.trim(),
-quality:document.getElementById("quality").value.trim(),
-remarks:document.getElementById("remarks").value.trim()
-};
-if(editing){
-let c=contacts.find(x=>x.id===currentId);
-Object.assign(c,data);
-}else{
-contacts.push({id:Date.now().toString(),...data,photos:[]});
-}
-persist();
-if(editing)openDetail(currentId);
-else{show("listPage");render();}
-}
+  if(!name){
+    alert("Le nom est obligatoire.");
+    return;
+  }
 
-function openDetail(id){
-currentId=id;
-let c=contacts.find(x=>x.id===id);
-if(!c)return;
-document.getElementById("dName").textContent=c.name;
-document.getElementById("dNumber").textContent=c.number||"—";
-document.getElementById("dQuality").textContent=c.quality||"—";
-document.getElementById("dRemarks").textContent=c.remarks||"Aucune remarque";
-renderPhotos();
-show("detailPage");
-}
+  const duplicateName = contacts.find(c=>
+    c.id !== id && normalizeName(c.name) === normalizeName(name)
+  );
 
-function editContact(){openForm(currentId)}
+  const normalizedNumber = normalizeNumber(number);
+  const duplicateNumber = normalizedNumber
+    ? contacts.find(c=>
+        c.id !== id &&
+        normalizeNumber(c.number) === normalizedNumber
+      )
+    : null;
 
-function deleteContact(){
-let c=contacts.find(x=>x.id===currentId);
-if(confirm("Supprimer "+c.name+" et toutes ses photos ?")){
-contacts=contacts.filter(x=>x.id!==currentId);
-persist();
-show("listPage");
-render();
-}
-}
+  let warning = "";
 
-function renderPhotos(){
-let c=contacts.find(x=>x.id===currentId);
-let box=document.getElementById("photos");
-box.innerHTML="";
-(c.photos||[]).forEach((src,i)=>{
-let div=document.createElement("div");
-div.className="photo";
-let img=document.createElement("img");
-img.src=src;
-let btn=document.createElement("button");
-btn.textContent="✕";
-btn.onclick=()=>{
-if(confirm("Supprimer cette photo ?")){
-c.photos.splice(i,1);
-persist();
-renderPhotos();
-}
-};
-div.append(img,btn);
-box.appendChild(div);
-});
-document.getElementById("noPhotos").classList.toggle("hidden",!!c.photos?.length);
+  if(duplicateName){
+    warning += `Ce nom existe déjà : ${duplicateName.name}.\\n`;
+  }
+  if(duplicateNumber){
+    warning += `Ce numéro existe déjà : ${duplicateNumber.number}.\\n`;
+  }
+
+  if(warning && !confirm(warning + "\\nSouhaites-tu quand même enregistrer ce contact ?")){
+    return;
+  }
+
+  const contact = {
+    id: id || String(Date.now()) + Math.random().toString(16).slice(2),
+    name,
+    number,
+    quality: document.getElementById("quality").value.trim(),
+    remarks: document.getElementById("remarks").value.trim(),
+    groupId: document.getElementById("contactGroup").value,
+    photos: currentPhotos
+  };
+
+  if(id){
+    const index = contacts.findIndex(c=>c.id===id);
+    if(index !== -1) contacts[index] = contact;
+  }else{
+    contacts.push(contact);
+  }
+
+  saveData();
+  goHome();
 }
 
-document.getElementById("photoInput").addEventListener("change",async e=>{
-let c=contacts.find(x=>x.id===currentId);
-if(!c)return;
-c.photos=c.photos||[];
-for(let file of e.target.files){
-if(!file.type.startsWith("image/"))continue;
-if(file.size>8*1024*1024){
-alert("Photo trop volumineuse : "+file.name);
-continue;
+function showDetails(id){
+  const c = contacts.find(x=>x.id===id);
+  if(!c) return;
+
+  currentId = id;
+
+  let photos = "";
+  (c.photos || []).forEach(photo=>{
+    photos += `<img src="${photo}" class="photo">`;
+  });
+
+  document.getElementById("detailContent").innerHTML = `
+    <p><strong>Identité :</strong> ${escapeHTML(c.name)}</p>
+    <p><strong>Numéro :</strong> ${c.number ? escapeHTML(c.number) : "Non renseigné"}</p>
+    <p><strong>Qualité :</strong> ${escapeHTML(c.quality || "Non renseignée")}</p>
+    <p><strong>Groupe :</strong> ${escapeHTML(groupName(c.groupId) || "Sans groupe")}</p>
+    <p><strong>Remarques :</strong><br>${escapeHTML(c.remarks || "Aucune remarque")}</p>
+    <p><strong>Photos :</strong></p>
+    <div>${photos || '<span class="muted">Aucune photo</span>'}</div>
+  `;
+
+  showSection("detailSection");
 }
-let data=await new Promise(resolve=>{
-let r=new FileReader();
-r.onload=()=>resolve(r.result);
-r.readAsDataURL(file);
-});
-c.photos.push(data);
+
+function editCurrent(){
+  if(currentId) showContactForm(currentId);
 }
-persist();
-renderPhotos();
-e.target.value="";
-});
+
+function deleteCurrent(){
+  if(!currentId) return;
+  if(confirm("Voulez-vous vraiment supprimer ce contact ?")){
+    contacts = contacts.filter(c=>c.id!==currentId);
+    saveData();
+    currentId=null;
+    goHome();
+  }
+}
+
+function showGroups(){
+  renderGroups();
+  showSection("groupsSection");
+}
+
+function renderGroups(){
+  const box = document.getElementById("groupsList");
+  box.innerHTML = "";
+
+  if(groups.length===0){
+    box.innerHTML = '<p class="muted">Aucun groupe créé.</p>';
+    return;
+  }
+
+  groups.forEach(g=>{
+    const count = contacts.filter(c=>c.groupId===g.id).length;
+    const div = document.createElement("div");
+    div.className="contact";
+    div.innerHTML = `
+      <strong>${escapeHTML(g.name)}</strong>
+      <span class="muted"> — ${count} contact(s)</span>
+      <button class="small danger">Supprimer le groupe</button>
+    `;
+    div.querySelector("button").onclick = ()=>deleteGroup(g.id);
+    box.appendChild(div);
+  });
+}
+
+function addGroup(){
+  const input = document.getElementById("newGroupName");
+  const name = input.value.trim();
+
+  if(!name){
+    alert("Entre le nom du groupe.");
+    return;
+  }
+
+  if(groups.some(g=>normalizeName(g.name)===normalizeName(name))){
+    alert("Ce groupe existe déjà.");
+    return;
+  }
+
+  groups.push({
+    id:"g_"+Date.now()+"_"+Math.random().toString(16).slice(2),
+    name
+  });
+
+  input.value="";
+  saveData();
+  renderGroups();
+  updateGroupSelects();
+}
+
+function deleteGroup(id){
+  const group = groups.find(g=>g.id===id);
+  if(!group) return;
+
+  if(!confirm(`Supprimer le groupe "${group.name}" ? Les contacts resteront enregistrés, mais sans groupe.`)){
+    return;
+  }
+
+  groups = groups.filter(g=>g.id!==id);
+  contacts.forEach(c=>{
+    if(c.groupId===id) c.groupId="";
+  });
+
+  saveData();
+  renderGroups();
+  updateGroupSelects();
+}
 
 function exportData(){
-let blob=new Blob([JSON.stringify({contacts},null,2)],{type:"application/json"});
-let a=document.createElement("a");
-a.href=URL.createObjectURL(blob);
-a.download="sauvegarde-contacts.json";
-a.click();
-URL.revokeObjectURL(a.href);
+  const data = {
+    contacts,
+    groups
+  };
+
+  const blob = new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href=url;
+  a.download="sauvegarde-contacts.json";
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
-document.getElementById("importFile").addEventListener("change",async e=>{
-let file=e.target.files[0];
-if(!file)return;
-try{
-let obj=JSON.parse(await file.text());
-if(!Array.isArray(obj.contacts))throw Error();
-if(confirm("Remplacer les contacts actuels par cette sauvegarde ?")){
-contacts=obj.contacts.map(c=>({...c,id:c.id||Date.now().toString()+Math.random(),photos:Array.isArray(c.photos)?c.photos:[]}));
-persist();
-render();
-show("listPage");
+function importData(event){
+  const file = event.target.files[0];
+  if(!file) return;
+
+  const reader = new FileReader();
+
+  reader.onload = ()=>{
+    try{
+      const data = JSON.parse(reader.result);
+      const importedContacts = Array.isArray(data) ? data : data.contacts;
+      const importedGroups = Array.isArray(data) ? [] : (data.groups || []);
+
+      if(!Array.isArray(importedContacts) || !Array.isArray(importedGroups)){
+        throw new Error("Format incorrect");
+      }
+
+      if(!confirm("L'importation va remplacer les contacts et groupes actuellement enregistrés. Continuer ?")){
+        event.target.value="";
+        return;
+      }
+
+      contacts = importedContacts;
+      groups = importedGroups;
+
+      contacts.forEach(c=>{
+        if(!c.id) c.id=String(Date.now())+Math.random().toString(16).slice(2);
+        if(!Array.isArray(c.photos)) c.photos=[];
+        if(!c.groupId) c.groupId="";
+      });
+
+      saveData();
+      alert("Importation terminée.");
+      goHome();
+    }catch(error){
+      alert("Impossible de lire ce fichier de sauvegarde.");
+    }
+    event.target.value="";
+  };
+
+  reader.readAsText(file);
 }
-}catch(err){alert("Fichier de sauvegarde invalide.");}
-e.target.value="";
+
+// Compatibilité avec les anciens contacts sans groupe.
+contacts.forEach(c=>{
+  if(!c.groupId) c.groupId="";
+  if(!Array.isArray(c.photos)) c.photos=[];
 });
 
-render();
+updateGroupSelects();
+renderContacts();
 </script>
 </body>
 </html>
