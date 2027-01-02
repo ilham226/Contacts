@@ -56,13 +56,11 @@ label{display:block;font-weight:bold;font-size:14px;margin-top:9px}
 </section>
 
 <div class="container hidden" id="application">
-
 <h1>📒 Carnet de contacts</h1>
 
 <section id="home">
 <div class="panel">
 <input id="search" placeholder="🔎 Recherche intelligente..." oninput="renderContacts()">
-
 <div class="grid">
 <select id="groupFilter" onchange="renderContacts()">
 <option value="">Tous les groupes</option>
@@ -73,12 +71,10 @@ label{display:block;font-weight:bold;font-size:14px;margin-top:9px}
 <option value="za">Ordre alphabétique Z → A</option>
 </select>
 </div>
-
 <div class="actions">
 <button onclick="showContactForm()">＋ Ajouter un contact</button>
 <button class="secondary" onclick="showGroups()">Gérer les groupes</button>
 </div>
-
 <p class="muted" id="count"></p>
 <div id="contactList"></div>
 </div>
@@ -98,27 +94,20 @@ label{display:block;font-weight:bold;font-size:14px;margin-top:9px}
 <h2 id="formTitle">Ajouter un contact</h2>
 <form id="contactForm" onsubmit="saveContact(event)">
 <input type="hidden" id="editId">
-
 <label>Identité / Nom *</label>
 <input id="name" required placeholder="Nom et prénom">
-
 <label>Numéros de téléphone (facultatifs)</label>
 <div id="numbersContainer"></div>
 <button type="button" class="secondary" onclick="addNumberRow()">＋ Ajouter un numéro</button>
-
 <label>Qualité / Fonction</label>
 <input id="quality" placeholder="Ex. : frère, collègue, responsable...">
-
 <label>Groupes (plusieurs choix possibles)</label>
 <div id="groupChoices"></div>
-
 <label>Remarques</label>
 <textarea id="remarks" placeholder="Informations complémentaires..."></textarea>
-
 <label>Photos</label>
 <input id="photoInput" type="file" accept="image/*" multiple>
 <div id="photosPreview"></div>
-
 <div class="actions">
 <button type="submit">Enregistrer</button>
 <button type="button" class="secondary" onclick="goHome()">Annuler</button>
@@ -149,7 +138,6 @@ label{display:block;font-weight:bold;font-size:14px;margin-top:9px}
 <button class="secondary" onclick="goHome()">Retour aux contacts</button>
 </div>
 </section>
-
 </div>
 
 <script>
@@ -165,8 +153,9 @@ let currentPhotos=[];
 let cryptoKey=null;
 let pinMode="setup";
 let saveQueue=Promise.resolve();
-let lastActivity=Date.now();
 let lockTimer=null;
+let lockPending=false;
+let listenersInstalled=false;
 
 function uid(){
  return String(Date.now())+Math.random().toString(16).slice(2);
@@ -200,7 +189,7 @@ function getNumbers(c){
 }
 
 function getGroupIds(c){
- if(Array.isArray(c.groupIds)) return c.groupIds;
+ if(Array.isArray(c.groupIds))return c.groupIds;
  return c.groupId?[c.groupId]:[];
 }
 
@@ -241,7 +230,6 @@ function levenshtein(a,b){
  const matrix=Array.from({length:a.length+1},()=>[]);
  for(let i=0;i<=a.length;i++)matrix[i][0]=i;
  for(let j=0;j<=b.length;j++)matrix[0][j]=j;
-
  for(let i=1;i<=a.length;i++){
   for(let j=1;j<=b.length;j++){
    matrix[i][j]=Math.min(
@@ -256,12 +244,9 @@ function levenshtein(a,b){
 
 function fuzzyMatch(query,text){
  const q=normalizeSearch(query);
- const t=normalizeSearch(text);
- if(!q)return 0;
- if(t.includes(q))return 1;
-
  const words=(text||"").toLocaleLowerCase("fr").split(/[\s\-_'.,]+/);
  const normalizedWords=words.map(normalizeSearch).filter(Boolean);
+ if(!q)return 0;
 
  for(const word of normalizedWords){
   if(word===q)return 0;
@@ -282,65 +267,45 @@ function searchScore(c,query){
   c.remarks||"",
   ...getNumbers(c).map(n=>n.value)
  ];
- let best=99;
- fields.forEach(field=>{
-  best=Math.min(best,fuzzyMatch(query,field));
- });
- return best;
+ return Math.min(...fields.map(field=>fuzzyMatch(query,field)));
 }
 
 function updateGroupFilter(){
  const filter=document.getElementById("groupFilter");
  const selected=filter.value;
-
- filter.innerHTML=
- '<option value="">Tous les groupes</option>'+
- '<option value="__none">Sans groupe</option>';
-
+ filter.innerHTML='<option value="">Tous les groupes</option><option value="__none">Sans groupe</option>';
  groups.forEach(g=>{
   const option=document.createElement("option");
   option.value=g.id;
   option.textContent=g.name;
   filter.appendChild(option);
  });
-
- if([...filter.options].some(o=>o.value===selected)){
-  filter.value=selected;
- }
+ if([...filter.options].some(o=>o.value===selected))filter.value=selected;
 }
 
 function renderContacts(){
  updateGroupFilter();
-
  const search=document.getElementById("search").value.trim();
  const filter=document.getElementById("groupFilter").value;
  const order=document.getElementById("sortOrder").value;
 
- let list=contacts.map(c=>({
-  contact:c,
-  score:search?searchScore(c,search):0
- })).filter(item=>{
+ let list=contacts.map(c=>({contact:c,score:search?searchScore(c,search):0}))
+ .filter(item=>{
   const c=item.contact;
   const ids=getGroupIds(c);
   const matchesSearch=!search||item.score<99;
-  const matchesGroup=
-   filter==="" ||
-   (filter==="__none" && ids.length===0) ||
-   ids.includes(filter);
+  const matchesGroup=filter===""||
+   (filter==="__none"&&ids.length===0)||ids.includes(filter);
   return matchesSearch&&matchesGroup;
  });
 
  list.sort((a,b)=>{
-  if(search && a.score!==b.score)return a.score-b.score;
-  const result=(a.contact.name||"").localeCompare(
-   b.contact.name||"","fr",{sensitivity:"base"}
-  );
+  if(search&&a.score!==b.score)return a.score-b.score;
+  const result=(a.contact.name||"").localeCompare(b.contact.name||"","fr",{sensitivity:"base"});
   return order==="za"?-result:result;
  });
 
- document.getElementById("count").textContent=
-  list.length+" contact(s) affiché(s)";
-
+ document.getElementById("count").textContent=list.length+" contact(s) affiché(s)";
  const box=document.getElementById("contactList");
  box.innerHTML="";
 
@@ -353,20 +318,16 @@ function renderContacts(){
   const c=item.contact;
   const div=document.createElement("div");
   div.className="contact";
-
   const nums=getNumbers(c);
   const ids=getGroupIds(c);
   const groupLabels=ids.map(id=>groups.find(g=>g.id===id)?.name).filter(Boolean);
 
   div.innerHTML=`
    <strong>${escapeHTML(c.name)}</strong><br>
-   ${nums.length
-    ?nums.map(n=>escapeHTML(n.label)+ " : "+escapeHTML(n.value)).join("<br>")
-    :'<span class="muted">Aucun numéro</span>'}
+   ${nums.length?nums.map(n=>escapeHTML(n.label)+" : "+escapeHTML(n.value)).join("<br>"):'<span class="muted">Aucun numéro</span>'}
    ${c.quality?`<br><span class="muted">${escapeHTML(c.quality)}</span>`:""}
    ${groupLabels.length?`<br><span class="muted">Groupes : ${escapeHTML(groupLabels.join(", "))}</span>`:""}
   `;
-
   div.onclick=()=>showDetails(c.id);
   box.appendChild(div);
  });
@@ -376,27 +337,17 @@ function addNumberRow(label="",value=""){
  const container=document.getElementById("numbersContainer");
  const row=document.createElement("div");
  row.className="number-row";
-
  const select=document.createElement("select");
  ["Personnel","Professionnel","WhatsApp","Domicile","Autre"].forEach(v=>{
   const o=document.createElement("option");
-  o.value=v;
-  o.textContent=v;
-  select.appendChild(o);
+  o.value=v;o.textContent=v;select.appendChild(o);
  });
  select.value=label||"Personnel";
-
  const input=document.createElement("input");
- input.type="tel";
- input.placeholder="Numéro";
- input.value=value;
-
+ input.type="tel";input.placeholder="Numéro";input.value=value;
  const remove=document.createElement("button");
- remove.type="button";
- remove.textContent="Supprimer";
- remove.className="danger small";
- remove.onclick=()=>row.remove();
-
+ remove.type="button";remove.textContent="Supprimer";
+ remove.className="danger small";remove.onclick=()=>row.remove();
  row.append(select,input,remove);
  container.appendChild(row);
 }
@@ -406,36 +357,28 @@ function readNumbers(){
  .map(row=>({
   label:row.querySelector("select").value,
   value:row.querySelector("input").value.trim()
- }))
- .filter(n=>n.value!=="");
+ })).filter(n=>n.value!=="");
 }
 
 function renderGroupChoices(selected=[]){
  const box=document.getElementById("groupChoices");
  box.innerHTML="";
-
  if(!groups.length){
   box.innerHTML='<p class="muted">Aucun groupe créé. Tu peux en créer depuis « Gérer les groupes ».</p>';
   return;
  }
-
  groups.forEach(g=>{
   const label=document.createElement("label");
   label.className="group-choice";
-
   const cb=document.createElement("input");
-  cb.type="checkbox";
-  cb.value=g.id;
-  cb.checked=selected.includes(g.id);
-
+  cb.type="checkbox";cb.value=g.id;cb.checked=selected.includes(g.id);
   label.append(cb,document.createTextNode(g.name));
   box.appendChild(label);
  });
 }
 
 function selectedGroups(){
- return [...document.querySelectorAll("#groupChoices input:checked")]
- .map(cb=>cb.value);
+ return [...document.querySelectorAll("#groupChoices input:checked")].map(cb=>cb.value);
 }
 
 function showContactForm(id=null){
@@ -448,13 +391,11 @@ function showContactForm(id=null){
  if(id){
   const c=contacts.find(x=>x.id===id);
   if(!c)return;
-
   document.getElementById("formTitle").textContent="Modifier le contact";
   document.getElementById("editId").value=c.id;
   document.getElementById("name").value=c.name||"";
   document.getElementById("quality").value=c.quality||"";
   document.getElementById("remarks").value=c.remarks||"";
-
   getNumbers(c).forEach(n=>addNumberRow(n.label,n.value));
   currentPhotos=[...(c.photos||[])];
   renderGroupChoices(getGroupIds(c));
@@ -463,7 +404,6 @@ function showContactForm(id=null){
   addNumberRow();
   renderGroupChoices([]);
  }
-
  renderPhotoPreview();
  showSection("contactFormSection");
 }
@@ -471,23 +411,18 @@ function showContactForm(id=null){
 document.getElementById("photoInput").addEventListener("change",async function(){
  for(const file of [...this.files]){
   if(!file.type.startsWith("image/")){
-   alert("Veuillez choisir une image.");
-   continue;
+   alert("Veuillez choisir une image.");continue;
   }
   if(file.size>8*1024*1024){
-   alert("Une photo dépasse 8 Mo.");
-   continue;
+   alert("Une photo dépasse 8 Mo.");continue;
   }
-
   const data=await new Promise(resolve=>{
    const reader=new FileReader();
    reader.onload=e=>resolve(e.target.result);
    reader.readAsDataURL(file);
   });
-
   currentPhotos.push(data);
  }
-
  this.value="";
  renderPhotoPreview();
 });
@@ -495,96 +430,60 @@ document.getElementById("photoInput").addEventListener("change",async function()
 function renderPhotoPreview(){
  const box=document.getElementById("photosPreview");
  box.innerHTML="";
-
  currentPhotos.forEach((photo,index)=>{
   const wrap=document.createElement("div");
   wrap.style.display="inline-block";
-
   const img=document.createElement("img");
-  img.src=photo;
-  img.className="photo";
-
+  img.src=photo;img.className="photo";
   const btn=document.createElement("button");
-  btn.type="button";
-  btn.textContent="Supprimer";
-  btn.className="danger small";
-  btn.onclick=()=>{
-   currentPhotos.splice(index,1);
-   renderPhotoPreview();
-  };
-
-  wrap.append(img,btn);
-  box.appendChild(wrap);
+  btn.type="button";btn.textContent="Supprimer";btn.className="danger small";
+  btn.onclick=()=>{currentPhotos.splice(index,1);renderPhotoPreview();};
+  wrap.append(img,btn);box.appendChild(wrap);
  });
 }
 
 function saveContact(event){
  event.preventDefault();
-
  const id=document.getElementById("editId").value;
  const name=document.getElementById("name").value.trim();
  const numbers=readNumbers();
+ if(!name){alert("Le nom est obligatoire.");return;}
 
- if(!name){
-  alert("Le nom est obligatoire.");
-  return;
- }
-
- const duplicateName=contacts.find(c=>
-  c.id!==id && normalizeName(c.name)===normalizeName(name)
- );
-
+ const duplicateName=contacts.find(c=>c.id!==id&&normalizeName(c.name)===normalizeName(name));
  let duplicateNumbers=[];
 
  numbers.forEach(n=>{
   const normalized=normalizeNumber(n.value);
   if(!normalized)return;
-
   contacts.forEach(c=>{
    if(c.id===id)return;
    getNumbers(c).forEach(old=>{
-    if(normalizeNumber(old.value)===normalized){
-     duplicateNumbers.push({name:c.name,number:old.value});
-    }
+    if(normalizeNumber(old.value)===normalized)duplicateNumbers.push({name:c.name,number:old.value});
    });
   });
  });
 
- const ownDuplicates=numbers.filter((n,i)=>
-  numbers.slice(0,i).some(old=>
-   normalizeNumber(old.value)===normalizeNumber(n.value)
-  )
- );
-
+ const ownDuplicates=numbers.filter((n,i)=>numbers.slice(0,i).some(old=>normalizeNumber(old.value)===normalizeNumber(n.value)));
  let warning="";
-
  if(duplicateName)warning+="Ce nom existe déjà : "+duplicateName.name+".\n";
-
  if(duplicateNumbers.length){
   warning+="Un ou plusieurs numéros existent déjà :\n";
   duplicateNumbers.forEach(d=>warning+=d.number+" ("+d.name+")\n");
  }
-
  if(ownDuplicates.length)warning+="Tu as saisi deux fois le même numéro dans cette fiche.\n";
-
- if(warning && !confirm(warning+"\nSouhaites-tu quand même enregistrer ?"))return;
+ if(warning&&!confirm(warning+"\nSouhaites-tu quand même enregistrer ?"))return;
 
  const contact={
-  id:id||uid(),
-  name,
-  numbers,
+  id:id||uid(),name,numbers,
   quality:document.getElementById("quality").value.trim(),
   remarks:document.getElementById("remarks").value.trim(),
-  groupIds:selectedGroups(),
-  photos:currentPhotos
+  groupIds:selectedGroups(),photos:currentPhotos
  };
 
  if(id){
   const index=contacts.findIndex(c=>c.id===id);
   if(index!==-1)contacts[index]=contact;
- }else{
-  contacts.push(contact);
- }
+ }else contacts.push(contact);
 
  saveData();
  goHome();
@@ -593,126 +492,81 @@ function saveContact(event){
 function showDetails(id){
  const c=contacts.find(x=>x.id===id);
  if(!c)return;
-
  currentId=id;
  const nums=getNumbers(c);
  const ids=getGroupIds(c);
  const labels=ids.map(id=>groups.find(g=>g.id===id)?.name).filter(Boolean);
+ const numberHTML=nums.length?
+  nums.map(n=>`<p><strong>${escapeHTML(n.label)} :</strong> ${escapeHTML(n.value)}</p>`).join(""):"<p>Aucun numéro renseigné</p>";
 
- const numberHTML=nums.length
-  ?nums.map(n=>`<p><strong>${escapeHTML(n.label)} :</strong> ${escapeHTML(n.value)}</p>`).join("")
-  :"<p>Aucun numéro renseigné</p>";
-
- const photoBox=document.getElementById("detailContent");
- photoBox.innerHTML=`
+ document.getElementById("detailContent").innerHTML=`
   <p><strong>Identité :</strong> ${escapeHTML(c.name)}</p>
   ${numberHTML}
   <p><strong>Qualité :</strong> ${escapeHTML(c.quality||"Non renseignée")}</p>
   <p><strong>Groupes :</strong> ${escapeHTML(labels.join(", ")||"Sans groupe")}</p>
   <p><strong>Remarques :</strong><br>${escapeHTML(c.remarks||"Aucune remarque")}</p>
-  <p><strong>Photos :</strong></p>
-  <div id="detailPhotos"></div>
+  <p><strong>Photos :</strong></p><div id="detailPhotos"></div>
  `;
 
  const photoContainer=document.getElementById("detailPhotos");
  (c.photos||[]).forEach(photo=>{
   const img=document.createElement("img");
-  img.src=photo;
-  img.className="photo";
-  photoContainer.appendChild(img);
+  img.src=photo;img.className="photo";photoContainer.appendChild(img);
  });
-
  if(!c.photos?.length)photoContainer.textContent="Aucune photo";
  showSection("detailSection");
 }
 
-function editCurrent(){
- if(currentId)showContactForm(currentId);
-}
+function editCurrent(){if(currentId)showContactForm(currentId);}
 
 function deleteCurrent(){
  if(!currentId)return;
-
  if(confirm("Supprimer définitivement ce contact ?")){
   contacts=contacts.filter(c=>c.id!==currentId);
-  currentId=null;
-  saveData();
-  goHome();
+  currentId=null;saveData();goHome();
  }
 }
 
-function showGroups(){
- renderGroups();
- showSection("groupsSection");
-}
+function showGroups(){renderGroups();showSection("groupsSection");}
 
 function addGroup(){
  const input=document.getElementById("newGroupName");
  const name=input.value.trim();
-
- if(!name){
-  alert("Entre le nom du groupe.");
-  return;
- }
-
+ if(!name){alert("Entre le nom du groupe.");return;}
  if(groups.some(g=>normalizeName(g.name)===normalizeName(name))){
-  alert("Ce groupe existe déjà.");
-  return;
+  alert("Ce groupe existe déjà.");return;
  }
-
  groups.push({id:"g_"+uid(),name});
- input.value="";
- saveData();
- renderGroups();
- updateGroupFilter();
+ input.value="";saveData();renderGroups();updateGroupFilter();
 }
 
 function renderGroups(){
  const box=document.getElementById("groupsList");
  box.innerHTML="";
-
- if(!groups.length){
-  box.innerHTML='<p class="muted">Aucun groupe créé.</p>';
-  return;
- }
-
+ if(!groups.length){box.innerHTML='<p class="muted">Aucun groupe créé.</p>';return;}
  groups.forEach(g=>{
   const count=contacts.filter(c=>getGroupIds(c).includes(g.id)).length;
   const div=document.createElement("div");
   div.className="contact";
-
-  const title=document.createElement("strong");
-  title.textContent=g.name;
-
-  const info=document.createElement("span");
-  info.className="muted";
-  info.textContent=" — "+count+" contact(s)";
-
+  const title=document.createElement("strong");title.textContent=g.name;
+  const info=document.createElement("span");info.className="muted";info.textContent=" — "+count+" contact(s)";
   const btn=document.createElement("button");
-  btn.className="danger small";
-  btn.textContent="Supprimer le groupe";
+  btn.className="danger small";btn.textContent="Supprimer le groupe";
   btn.onclick=()=>deleteGroup(g.id);
-
-  div.append(title,info,document.createElement("br"),btn);
-  box.appendChild(div);
+  div.append(title,info,document.createElement("br"),btn);box.appendChild(div);
  });
 }
 
 function deleteGroup(id){
  const g=groups.find(x=>x.id===id);
  if(!g)return;
-
  if(!confirm("Supprimer le groupe "+g.name+" ? Les contacts resteront enregistrés."))return;
-
  groups=groups.filter(x=>x.id!==id);
  contacts.forEach(c=>c.groupIds=getGroupIds(c).filter(x=>x!==id));
-
- saveData();
- renderGroups();
- updateGroupFilter();
+ saveData();renderGroups();updateGroupFilter();
 }
 
-/* CHIFFREMENT DES DONNEES */
+/* CHIFFREMENT */
 
 function randomBytes(length){
  return crypto.getRandomValues(new Uint8Array(length));
@@ -724,24 +578,19 @@ async function deriveKey(pin,salt){
  );
  return crypto.subtle.deriveKey(
   {name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},
-  material,
-  {name:"AES-GCM",length:256},
-  false,
-  ["encrypt","decrypt"]
+  material,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]
  );
 }
 
-async function encryptData(){
+async function encryptData(key=cryptoKey){
+ if(!key)throw new Error("Carnet verrouillé");
  const payload=JSON.stringify({contacts,groups});
  const iv=randomBytes(12);
  const encrypted=await crypto.subtle.encrypt(
-  {name:"AES-GCM",iv},
-  cryptoKey,
-  new TextEncoder().encode(payload)
+  {name:"AES-GCM",iv},key,new TextEncoder().encode(payload)
  );
  localStorage.setItem(ENCRYPTED_KEY,JSON.stringify({
-  iv:Array.from(iv),
-  data:Array.from(new Uint8Array(encrypted))
+  iv:Array.from(iv),data:Array.from(new Uint8Array(encrypted))
  }));
 }
 
@@ -749,25 +598,27 @@ async function decryptData(){
  const stored=JSON.parse(localStorage.getItem(ENCRYPTED_KEY));
  const decrypted=await crypto.subtle.decrypt(
   {name:"AES-GCM",iv:new Uint8Array(stored.iv)},
-  cryptoKey,
-  new Uint8Array(stored.data)
+  cryptoKey,new Uint8Array(stored.data)
  );
  const data=JSON.parse(new TextDecoder().decode(decrypted));
- if(!Array.isArray(data.contacts)||!Array.isArray(data.groups)){
-  throw new Error("Données invalides");
- }
+ if(!Array.isArray(data.contacts)||!Array.isArray(data.groups))throw new Error("Données invalides");
  contacts=data.contacts;
  groups=data.groups;
  migrateData();
 }
 
 function saveData(){
- saveQueue=saveQueue.then(()=>encryptData()).catch(error=>{
+ const key=cryptoKey;
+ if(!key)return Promise.reject(new Error("Carnet verrouillé"));
+ saveQueue=saveQueue.then(()=>encryptData(key));
+ saveQueue=saveQueue.catch(error=>{
   console.error(error);
-  alert("Erreur pendant l'enregistrement sécurisé. Fais une sauvegarde dès que possible.");
+  alert("Erreur pendant l'enregistrement sécurisé. Vérifie ta sauvegarde.");
  });
  return saveQueue;
 }
+
+/* CODE PIN */
 
 function showPinScreen(mode){
  pinMode=mode;
@@ -778,53 +629,35 @@ function showPinScreen(mode){
  document.getElementById("pinConfirm").classList.toggle("hidden",mode!=="setup");
  document.getElementById("lockMessage").textContent=
   mode==="setup"?"Crée ton code personnel à 6 chiffres.":"Entre ton code PIN pour ouvrir ton carnet.";
- document.getElementById("pinButton").textContent=
-  mode==="setup"?"Créer mon code":"Déverrouiller";
+ document.getElementById("pinButton").textContent=mode==="setup"?"Créer mon code":"Déverrouiller";
  document.getElementById("pinInfo").textContent=
   mode==="setup"?"Choisis un code que tu ne risques pas d'oublier.":"Tes données sont chiffrées.";
 }
 
 async function handlePin(){
  const pin=document.getElementById("pinInput").value;
-
  if(!/^\d{6}$/.test(pin)){
-  alert("Le code doit contenir exactement 6 chiffres.");
-  return;
+  alert("Le code doit contenir exactement 6 chiffres.");return;
  }
 
  if(pinMode==="setup"){
   const confirmation=document.getElementById("pinConfirm").value;
-  if(pin!==confirmation){
-   alert("Les deux codes ne correspondent pas.");
-   return;
-  }
+  if(pin!==confirmation){alert("Les deux codes ne correspondent pas.");return;}
 
   const salt=randomBytes(16);
   cryptoKey=await deriveKey(pin,salt);
-
-  localStorage.setItem(PIN_META_KEY,JSON.stringify({
-   salt:Array.from(salt),
-   version:1
-  }));
-
-  const oldContacts=localStorage.getItem(CONTACTS_KEY);
-  const oldGroups=localStorage.getItem(GROUPS_KEY);
+  localStorage.setItem(PIN_META_KEY,JSON.stringify({salt:Array.from(salt),version:1}));
 
   try{
-   contacts=JSON.parse(oldContacts||"[]");
-   groups=JSON.parse(oldGroups||"[]");
+   contacts=JSON.parse(localStorage.getItem(CONTACTS_KEY)||"[]");
+   groups=JSON.parse(localStorage.getItem(GROUPS_KEY)||"[]");
    if(!Array.isArray(contacts)||!Array.isArray(groups))throw new Error();
-  }catch(e){
-   contacts=[];
-   groups=[];
-  }
+  }catch(e){contacts=[];groups=[];}
 
   migrateData();
   await encryptData();
-
   localStorage.removeItem(CONTACTS_KEY);
   localStorage.removeItem(GROUPS_KEY);
-
   openApp();
   return;
  }
@@ -842,37 +675,60 @@ async function handlePin(){
 }
 
 function openApp(){
+ lockPending=false;
  document.getElementById("lockScreen").classList.add("hidden");
  document.getElementById("application").classList.remove("hidden");
  renderContacts();
  startLockTimer();
 }
 
-function lockApp(){
- if(!cryptoKey)return;
+async function lockApp(){
+ if(!cryptoKey||lockPending)return;
+ lockPending=true;
+
+ try{
+  await saveQueue;
+ }catch(e){}
+
  cryptoKey=null;
  currentId=null;
  currentPhotos=[];
  clearTimeout(lockTimer);
+ lockPending=false;
  showPinScreen("unlock");
 }
 
+/* VERROUILLAGE AUTOMATIQUE */
+
 function resetLockTimer(){
- lastActivity=Date.now();
  clearTimeout(lockTimer);
  if(cryptoKey){
-  lockTimer=setTimeout(()=>{
-   lockApp();
-  },60000);
+  lockTimer=setTimeout(()=>lockApp(),60000);
  }
 }
 
 function startLockTimer(){
- ["click","touchstart","keydown","scroll"].forEach(event=>{
-  document.addEventListener(event,()=>{
-   if(cryptoKey)resetLockTimer();
-  },{passive:true});
- });
+ if(!listenersInstalled){
+  listenersInstalled=true;
+
+  ["click","touchstart","keydown","scroll"].forEach(event=>{
+   document.addEventListener(event,()=>{
+    if(cryptoKey)resetLockTimer();
+   },{passive:true});
+  });
+
+  document.addEventListener("visibilitychange",()=>{
+   if(document.hidden&&cryptoKey){
+    lockApp();
+   }
+  });
+
+  window.addEventListener("pagehide",()=>{
+   if(cryptoKey){
+    lockApp();
+   }
+  });
+ }
  resetLockTimer();
 }
 
@@ -880,38 +736,19 @@ function startLockTimer(){
 
 async function exportData(){
  await saveQueue;
-
- const data={
-  contacts,
-  groups,
-  exportDate:new Date().toISOString()
- };
-
- const blob=new Blob(
-  [JSON.stringify(data,null,2)],
-  {type:"application/json"}
- );
-
- const file=new File(
-  [blob],
-  "sauvegarde-contacts.json",
-  {type:"application/json"}
- );
+ const data={contacts,groups,exportDate:new Date().toISOString()};
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+ const file=new File([blob],"sauvegarde-contacts.json",{type:"application/json"});
 
  try{
-  if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
-   await navigator.share({
-    files:[file],
-    title:"Sauvegarde de mes contacts"
-   });
+  if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+   await navigator.share({files:[file],title:"Sauvegarde de mes contacts"});
   }else{
    const url=URL.createObjectURL(blob);
    const a=document.createElement("a");
-   a.href=url;
-   a.download="sauvegarde-contacts.json";
-   a.click();
+   a.href=url;a.download="sauvegarde-contacts.json";a.click();
    setTimeout(()=>URL.revokeObjectURL(url),2000);
-   alert("Si le fichier ne s'enregistre pas automatiquement, utilise le partage ou l'option de téléchargement de Safari.");
+   alert("Si le fichier ne s'enregistre pas automatiquement, utilise le partage ou le téléchargement de Safari.");
   }
  }catch(e){
   if(e.name!=="AbortError")alert("Impossible d'ouvrir le partage. Réessaie.");
@@ -921,18 +758,13 @@ async function exportData(){
 function importData(event){
  const file=event.target.files[0];
  if(!file)return;
-
  const reader=new FileReader();
-
  reader.onload=async()=>{
   try{
    const data=JSON.parse(reader.result);
    const imported=Array.isArray(data)?data:data.contacts;
    const importedGroups=Array.isArray(data)?[]:(data.groups||[]);
-
-   if(!Array.isArray(imported)||!Array.isArray(importedGroups)){
-    throw new Error("Format incorrect");
-   }
+   if(!Array.isArray(imported)||!Array.isArray(importedGroups))throw new Error();
 
    if(!confirm("Cette opération remplacera les contacts et groupes actuels. Continuer ?"))return;
 
@@ -942,29 +774,25 @@ function importData(event){
    await saveData();
    alert("Importation terminée.");
    goHome();
-
   }catch(e){
    alert("Fichier de sauvegarde invalide.");
   }finally{
    event.target.value="";
   }
  };
-
  reader.readAsText(file);
 }
 
 /* DEMARRAGE */
 
 async function initialize(){
- if(!window.crypto || !crypto.subtle){
+ if(!window.crypto||!crypto.subtle){
   alert("Le chiffrement nécessite une connexion HTTPS. Ouvre ton application depuis GitHub Pages.");
   return;
  }
-
  const meta=localStorage.getItem(PIN_META_KEY);
  const encrypted=localStorage.getItem(ENCRYPTED_KEY);
-
- if(meta && encrypted){
+ if(meta&&encrypted){
   showPinScreen("unlock");
  }else{
   showPinScreen("setup");
