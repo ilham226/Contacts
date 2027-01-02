@@ -1,0 +1,196 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #f2f5f9;
+  color: #172033;
+  font-family: Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+header, main, footer {
+  max-width: 760px;
+  margin: auto;
+  padding: 16px;
+}
+
+header {
+  padding-top: 24px;
+}
+
+h1 {
+  font-size: 25px;
+  margin: 0;
+}
+
+header p, footer, .muted {
+  color: #657187;
+}
+
+h2 {
+  font-size: 19px;
+  margin-top: 0;
+}
+
+.panel {
+  background: white;
+  border: 1px solid #dce3ed;
+  border-radius: 14px;
+  padding: 16px;
+  margin: 14px 0;
+  box-shadow: 0 2px 8px #1720330a;
+}
+
+label {
+  display: block;
+  font-weight: bold;
+  margin: 13px 0 5px;
+}
+
+input, textarea, select {
+  width: 100%;
+  font: inherit;
+  padding: 11px;
+  border: 1px solid #cbd4e1;
+  border-radius: 9px;
+  background: white;
+  color: #172033;
+}
+
+button {
+  font: inherit;
+  font-weight: bold;
+  border: 0;
+  border-radius: 9px;
+  padding: 11px 14px;
+  background: #155eef;
+  color: white;
+  cursor: pointer;
+  margin-top: 10px;
+}
+
+button:disabled {
+  opacity: .5;
+}
+
+.secondary {
+  background: #e9eef6;
+  color: #26364f;
+}
+
+.toolbar, .actions, .sortrow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.toolbar button, .actions button {
+  flex: 1;
+}
+
+.number-row {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr auto;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.number-row button {
+  margin: 0;
+  padding: 8px;
+}
+
+.contact-list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+.contact {
+  border-top: 1px solid #e4e9f0;
+  padding: 13px 0;
+}
+
+.contact:first-child {
+  border-top: 0;
+}
+
+.contact strong {
+  font-size: 18px;
+}
+
+.contact p {
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  color: #59677c;
+  font-size: 14px;
+}
+
+.message {
+  color: #a12b2b;
+  min-height: 20px;
+}
+
+.notice {
+  color: #536177;
+  font-size: 14px;
+  padding: 8px;
+}
+
+.photo-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.photo-preview img {
+  width: 85px;
+  height: 85px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.photo-item {
+  position: relative;
+}
+
+.photo-item button {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+  padding: 5px;
+  font-size: 12px;
+}
+
+footer {
+  text-align: center;
+  font-size: 13px;
+  padding-bottom: 30px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media(max-width: 430px) {
+  .number-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .number-row button {
+    grid-column: span 2;
+  }
+
+  .toolbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
