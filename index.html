@@ -32,17 +32,36 @@ label{display:block;font-weight:bold;font-size:14px;margin-top:9px}
 .group-choice{display:block;padding:7px;border-bottom:1px solid #eee;font-weight:normal}
 .group-choice input{width:auto;margin-right:8px}
 .photo{width:90px;height:90px;object-fit:cover;border-radius:8px;margin:5px}
-@media(max-width:500px){.grid{grid-template-columns:1fr}.number-row{grid-template-columns:1fr 1fr}.number-row button{grid-column:1/-1}}
+#lockScreen{max-width:430px;margin:12vh auto}
+#lockScreen .panel{text-align:center;padding:25px}
+.pin{font-size:25px;letter-spacing:8px;text-align:center}
+@media(max-width:500px){
+ .grid{grid-template-columns:1fr}
+ .number-row{grid-template-columns:1fr 1fr}
+ .number-row button{grid-column:1/-1}
+}
 </style>
 </head>
 <body>
-<div class="container">
+
+<section id="lockScreen">
+ <div class="panel">
+  <h1>🔐 Carnet de contacts</h1>
+  <p id="lockMessage">Crée ton code personnel à 6 chiffres.</p>
+  <input id="pinInput" class="pin" type="password" inputmode="numeric" maxlength="6" placeholder="••••••">
+  <input id="pinConfirm" class="pin hidden" type="password" inputmode="numeric" maxlength="6" placeholder="Confirmer le code">
+  <button id="pinButton" onclick="handlePin()">Continuer</button>
+  <p class="muted" id="pinInfo">Ton code protège et chiffre tes données.</p>
+ </div>
+</section>
+
+<div class="container hidden" id="application">
 
 <h1>📒 Carnet de contacts</h1>
 
 <section id="home">
 <div class="panel">
-<input id="search" placeholder="🔎 Rechercher un contact..." oninput="renderContacts()">
+<input id="search" placeholder="🔎 Recherche intelligente..." oninput="renderContacts()">
 
 <div class="grid">
 <select id="groupFilter" onchange="renderContacts()">
@@ -66,9 +85,11 @@ label{display:block;font-weight:bold;font-size:14px;margin-top:9px}
 
 <div class="panel">
 <h2>Sauvegarde</h2>
-<button class="secondary" onclick="exportData()">Exporter les données</button>
+<button onclick="exportData()">💾 Sauvegarder dans Fichiers</button>
+<p class="muted">Choisis le dossier de destination dans la fenêtre de partage de l'iPhone.</p>
 <label>Importer une sauvegarde</label>
 <input type="file" accept=".json,application/json" onchange="importData(event)">
+<button class="danger" onclick="lockApp()">🔒 Verrouiller l'application</button>
 </div>
 </section>
 
@@ -134,11 +155,18 @@ label{display:block;font-weight:bold;font-size:14px;margin-top:9px}
 <script>
 const CONTACTS_KEY="carnet_contacts_v1";
 const GROUPS_KEY="carnet_groups_v1";
+const ENCRYPTED_KEY="carnet_encrypted_v1";
+const PIN_META_KEY="carnet_pin_meta_v1";
 
-let contacts=JSON.parse(localStorage.getItem(CONTACTS_KEY)||"[]");
-let groups=JSON.parse(localStorage.getItem(GROUPS_KEY)||"[]");
+let contacts=[];
+let groups=[];
 let currentId=null;
 let currentPhotos=[];
+let cryptoKey=null;
+let pinMode="setup";
+let saveQueue=Promise.resolve();
+let lastActivity=Date.now();
+let lockTimer=null;
 
 function uid(){
  return String(Date.now())+Math.random().toString(16).slice(2);
@@ -185,12 +213,6 @@ function migrateData(){
   groupIds:getGroupIds(c),
   photos:Array.isArray(c.photos)?c.photos:[]
  }));
- saveData();
-}
-
-function saveData(){
- localStorage.setItem(CONTACTS_KEY,JSON.stringify(contacts));
- localStorage.setItem(GROUPS_KEY,JSON.stringify(groups));
 }
 
 function showSection(id){
@@ -203,6 +225,68 @@ function showSection(id){
 function goHome(){
  showSection("home");
  renderContacts();
+}
+
+function normalizeSearch(v){
+ return (v||"")
+  .toLocaleLowerCase("fr")
+  .normalize("NFD")
+  .replace(/[\u0300-\u036f]/g,"")
+  .replace(/[^a-z0-9]/g,"")
+  .replace(/y/g,"i")
+  .replace(/ph/g,"f");
+}
+
+function levenshtein(a,b){
+ const matrix=Array.from({length:a.length+1},()=>[]);
+ for(let i=0;i<=a.length;i++)matrix[i][0]=i;
+ for(let j=0;j<=b.length;j++)matrix[0][j]=j;
+
+ for(let i=1;i<=a.length;i++){
+  for(let j=1;j<=b.length;j++){
+   matrix[i][j]=Math.min(
+    matrix[i-1][j]+1,
+    matrix[i][j-1]+1,
+    matrix[i-1][j-1]+(a[i-1]===b[j-1]?0:1)
+   );
+  }
+ }
+ return matrix[a.length][b.length];
+}
+
+function fuzzyMatch(query,text){
+ const q=normalizeSearch(query);
+ const t=normalizeSearch(text);
+ if(!q)return 0;
+ if(t.includes(q))return 1;
+
+ const words=(text||"").toLocaleLowerCase("fr").split(/[\s\-_'.,]+/);
+ const normalizedWords=words.map(normalizeSearch).filter(Boolean);
+
+ for(const word of normalizedWords){
+  if(word===q)return 0;
+  if(word.includes(q)||q.includes(word))return 1;
+  if(q.length>=3 && word.length>=3){
+   const distance=levenshtein(q,word);
+   const limit=q.length<=4?1:Math.max(1,Math.floor(q.length*0.25));
+   if(distance<=limit)return 2;
+  }
+ }
+ return 99;
+}
+
+function searchScore(c,query){
+ const fields=[
+  c.name||"",
+  c.quality||"",
+  c.remarks||"",
+  ...getNumbers(c).map(n=>n.value)
+ ];
+ let best=99;
+ fields.forEach(field=>{
+  best=Math.min(best,fuzzyMatch(query,field));
+ });
+ return best;
 }
 
 function updateGroupFilter(){
@@ -228,31 +312,34 @@ function updateGroupFilter(){
 function renderContacts(){
  updateGroupFilter();
 
- const search=document.getElementById("search").value.toLowerCase().trim();
+ const search=document.getElementById("search").value.trim();
  const filter=document.getElementById("groupFilter").value;
  const order=document.getElementById("sortOrder").value;
 
- let list=contacts.filter(c=>{
-  const numbers=getNumbers(c).map(n=>n.value).join(" ");
-  const text=[c.name,numbers,c.quality,c.remarks].join(" ").toLowerCase();
-
-  const matchesSearch=text.includes(search);
+ let list=contacts.map(c=>({
+  contact:c,
+  score:search?searchScore(c,search):0
+ })).filter(item=>{
+  const c=item.contact;
   const ids=getGroupIds(c);
-
+  const matchesSearch=!search||item.score<99;
   const matchesGroup=
    filter==="" ||
    (filter==="__none" && ids.length===0) ||
    ids.includes(filter);
-
   return matchesSearch&&matchesGroup;
  });
 
  list.sort((a,b)=>{
-  const result=(a.name||"").localeCompare(b.name||"","fr",{sensitivity:"base"});
+  if(search && a.score!==b.score)return a.score-b.score;
+  const result=(a.contact.name||"").localeCompare(
+   b.contact.name||"","fr",{sensitivity:"base"}
+  );
   return order==="za"?-result:result;
  });
 
- document.getElementById("count").textContent=list.length+" contact(s) affiché(s)";
+ document.getElementById("count").textContent=
+  list.length+" contact(s) affiché(s)";
 
  const box=document.getElementById("contactList");
  box.innerHTML="";
@@ -262,7 +349,8 @@ function renderContacts(){
   return;
  }
 
- list.forEach(c=>{
+ list.forEach(item=>{
+  const c=item.contact;
   const div=document.createElement("div");
   div.className="contact";
 
@@ -454,13 +542,9 @@ function saveContact(event){
 
   contacts.forEach(c=>{
    if(c.id===id)return;
-
    getNumbers(c).forEach(old=>{
     if(normalizeNumber(old.value)===normalized){
-     duplicateNumbers.push({
-      name:c.name,
-      number:old.value
-     });
+     duplicateNumbers.push({name:c.name,number:old.value});
     }
    });
   });
@@ -474,24 +558,16 @@ function saveContact(event){
 
  let warning="";
 
- if(duplicateName){
-  warning+="Ce nom existe déjà : "+duplicateName.name+".\n";
- }
+ if(duplicateName)warning+="Ce nom existe déjà : "+duplicateName.name+".\n";
 
  if(duplicateNumbers.length){
   warning+="Un ou plusieurs numéros existent déjà :\n";
-  duplicateNumbers.forEach(d=>{
-   warning+=d.number+" ("+d.name+")\n";
-  });
+  duplicateNumbers.forEach(d=>warning+=d.number+" ("+d.name+")\n");
  }
 
- if(ownDuplicates.length){
-  warning+="Tu as saisi deux fois le même numéro dans cette fiche.\n";
- }
+ if(ownDuplicates.length)warning+="Tu as saisi deux fois le même numéro dans cette fiche.\n";
 
- if(warning && !confirm(warning+"\nSouhaites-tu quand même enregistrer ?")){
-  return;
- }
+ if(warning && !confirm(warning+"\nSouhaites-tu quand même enregistrer ?"))return;
 
  const contact={
   id:id||uid(),
@@ -519,7 +595,6 @@ function showDetails(id){
  if(!c)return;
 
  currentId=id;
-
  const nums=getNumbers(c);
  const ids=getGroupIds(c);
  const labels=ids.map(id=>groups.find(g=>g.id===id)?.name).filter(Boolean);
@@ -547,10 +622,7 @@ function showDetails(id){
   photoContainer.appendChild(img);
  });
 
- if(!c.photos?.length){
-  photoContainer.textContent="Aucune photo";
- }
-
+ if(!c.photos?.length)photoContainer.textContent="Aucune photo";
  showSection("detailSection");
 }
 
@@ -633,24 +705,217 @@ function deleteGroup(id){
  if(!confirm("Supprimer le groupe "+g.name+" ? Les contacts resteront enregistrés."))return;
 
  groups=groups.filter(x=>x.id!==id);
- contacts.forEach(c=>{
-  c.groupIds=getGroupIds(c).filter(x=>x!==id);
- });
+ contacts.forEach(c=>c.groupIds=getGroupIds(c).filter(x=>x!==id));
 
  saveData();
  renderGroups();
  updateGroupFilter();
 }
 
-function exportData(){
- const data={contacts,groups};
- const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
- const url=URL.createObjectURL(blob);
- const a=document.createElement("a");
- a.href=url;
- a.download="sauvegarde-contacts.json";
- a.click();
- setTimeout(()=>URL.revokeObjectURL(url),1000);
+/* CHIFFREMENT DES DONNEES */
+
+function randomBytes(length){
+ return crypto.getRandomValues(new Uint8Array(length));
+}
+
+async function deriveKey(pin,salt){
+ const material=await crypto.subtle.importKey(
+  "raw",new TextEncoder().encode(pin),"PBKDF2",false,["deriveKey"]
+ );
+ return crypto.subtle.deriveKey(
+  {name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},
+  material,
+  {name:"AES-GCM",length:256},
+  false,
+  ["encrypt","decrypt"]
+ );
+}
+
+async function encryptData(){
+ const payload=JSON.stringify({contacts,groups});
+ const iv=randomBytes(12);
+ const encrypted=await crypto.subtle.encrypt(
+  {name:"AES-GCM",iv},
+  cryptoKey,
+  new TextEncoder().encode(payload)
+ );
+ localStorage.setItem(ENCRYPTED_KEY,JSON.stringify({
+  iv:Array.from(iv),
+  data:Array.from(new Uint8Array(encrypted))
+ }));
+}
+
+async function decryptData(){
+ const stored=JSON.parse(localStorage.getItem(ENCRYPTED_KEY));
+ const decrypted=await crypto.subtle.decrypt(
+  {name:"AES-GCM",iv:new Uint8Array(stored.iv)},
+  cryptoKey,
+  new Uint8Array(stored.data)
+ );
+ const data=JSON.parse(new TextDecoder().decode(decrypted));
+ if(!Array.isArray(data.contacts)||!Array.isArray(data.groups)){
+  throw new Error("Données invalides");
+ }
+ contacts=data.contacts;
+ groups=data.groups;
+ migrateData();
+}
+
+function saveData(){
+ saveQueue=saveQueue.then(()=>encryptData()).catch(error=>{
+  console.error(error);
+  alert("Erreur pendant l'enregistrement sécurisé. Fais une sauvegarde dès que possible.");
+ });
+ return saveQueue;
+}
+
+function showPinScreen(mode){
+ pinMode=mode;
+ document.getElementById("lockScreen").classList.remove("hidden");
+ document.getElementById("application").classList.add("hidden");
+ document.getElementById("pinInput").value="";
+ document.getElementById("pinConfirm").value="";
+ document.getElementById("pinConfirm").classList.toggle("hidden",mode!=="setup");
+ document.getElementById("lockMessage").textContent=
+  mode==="setup"?"Crée ton code personnel à 6 chiffres.":"Entre ton code PIN pour ouvrir ton carnet.";
+ document.getElementById("pinButton").textContent=
+  mode==="setup"?"Créer mon code":"Déverrouiller";
+ document.getElementById("pinInfo").textContent=
+  mode==="setup"?"Choisis un code que tu ne risques pas d'oublier.":"Tes données sont chiffrées.";
+}
+
+async function handlePin(){
+ const pin=document.getElementById("pinInput").value;
+
+ if(!/^\d{6}$/.test(pin)){
+  alert("Le code doit contenir exactement 6 chiffres.");
+  return;
+ }
+
+ if(pinMode==="setup"){
+  const confirmation=document.getElementById("pinConfirm").value;
+  if(pin!==confirmation){
+   alert("Les deux codes ne correspondent pas.");
+   return;
+  }
+
+  const salt=randomBytes(16);
+  cryptoKey=await deriveKey(pin,salt);
+
+  localStorage.setItem(PIN_META_KEY,JSON.stringify({
+   salt:Array.from(salt),
+   version:1
+  }));
+
+  const oldContacts=localStorage.getItem(CONTACTS_KEY);
+  const oldGroups=localStorage.getItem(GROUPS_KEY);
+
+  try{
+   contacts=JSON.parse(oldContacts||"[]");
+   groups=JSON.parse(oldGroups||"[]");
+   if(!Array.isArray(contacts)||!Array.isArray(groups))throw new Error();
+  }catch(e){
+   contacts=[];
+   groups=[];
+  }
+
+  migrateData();
+  await encryptData();
+
+  localStorage.removeItem(CONTACTS_KEY);
+  localStorage.removeItem(GROUPS_KEY);
+
+  openApp();
+  return;
+ }
+
+ try{
+  const meta=JSON.parse(localStorage.getItem(PIN_META_KEY));
+  cryptoKey=await deriveKey(pin,new Uint8Array(meta.salt));
+  await decryptData();
+  openApp();
+ }catch(e){
+  cryptoKey=null;
+  document.getElementById("pinInput").value="";
+  alert("Code incorrect ou données chiffrées illisibles.");
+ }
+}
+
+function openApp(){
+ document.getElementById("lockScreen").classList.add("hidden");
+ document.getElementById("application").classList.remove("hidden");
+ renderContacts();
+ startLockTimer();
+}
+
+function lockApp(){
+ if(!cryptoKey)return;
+ cryptoKey=null;
+ currentId=null;
+ currentPhotos=[];
+ clearTimeout(lockTimer);
+ showPinScreen("unlock");
+}
+
+function resetLockTimer(){
+ lastActivity=Date.now();
+ clearTimeout(lockTimer);
+ if(cryptoKey){
+  lockTimer=setTimeout(()=>{
+   lockApp();
+  },60000);
+ }
+}
+
+function startLockTimer(){
+ ["click","touchstart","keydown","scroll"].forEach(event=>{
+  document.addEventListener(event,()=>{
+   if(cryptoKey)resetLockTimer();
+  },{passive:true});
+ });
+ resetLockTimer();
+}
+
+/* SAUVEGARDE */
+
+async function exportData(){
+ await saveQueue;
+
+ const data={
+  contacts,
+  groups,
+  exportDate:new Date().toISOString()
+ };
+
+ const blob=new Blob(
+  [JSON.stringify(data,null,2)],
+  {type:"application/json"}
+ );
+
+ const file=new File(
+  [blob],
+  "sauvegarde-contacts.json",
+  {type:"application/json"}
+ );
+
+ try{
+  if(navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+   await navigator.share({
+    files:[file],
+    title:"Sauvegarde de mes contacts"
+   });
+  }else{
+   const url=URL.createObjectURL(blob);
+   const a=document.createElement("a");
+   a.href=url;
+   a.download="sauvegarde-contacts.json";
+   a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),2000);
+   alert("Si le fichier ne s'enregistre pas automatiquement, utilise le partage ou l'option de téléchargement de Safari.");
+  }
+ }catch(e){
+  if(e.name!=="AbortError")alert("Impossible d'ouvrir le partage. Réessaie.");
+ }
 }
 
 function importData(event){
@@ -659,7 +924,7 @@ function importData(event){
 
  const reader=new FileReader();
 
- reader.onload=()=>{
+ reader.onload=async()=>{
   try{
    const data=JSON.parse(reader.result);
    const imported=Array.isArray(data)?data:data.contacts;
@@ -674,6 +939,7 @@ function importData(event){
    contacts=imported;
    groups=importedGroups;
    migrateData();
+   await saveData();
    alert("Importation terminée.");
    goHome();
 
@@ -687,8 +953,25 @@ function importData(event){
  reader.readAsText(file);
 }
 
-migrateData();
-renderContacts();
+/* DEMARRAGE */
+
+async function initialize(){
+ if(!window.crypto || !crypto.subtle){
+  alert("Le chiffrement nécessite une connexion HTTPS. Ouvre ton application depuis GitHub Pages.");
+  return;
+ }
+
+ const meta=localStorage.getItem(PIN_META_KEY);
+ const encrypted=localStorage.getItem(ENCRYPTED_KEY);
+
+ if(meta && encrypted){
+  showPinScreen("unlock");
+ }else{
+  showPinScreen("setup");
+ }
+}
+
+initialize();
 </script>
 </body>
 </html>
